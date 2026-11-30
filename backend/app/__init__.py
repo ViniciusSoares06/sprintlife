@@ -48,7 +48,13 @@ def create_app(test_config=None):
             {"pool_pre_ping": True, "connect_args": {"connect_timeout": 10}},
         )
 
-    CORS(app)
+    frontend_url = (os.getenv("FRONTEND_URL") or "").strip().rstrip("/")
+    cors_origins = frontend_url if frontend_url else "*"
+    CORS(
+        app,
+        origins=cors_origins,
+        allow_headers=["Content-Type", "Authorization"],
+    )
     db.init_app(app)
 
     from app.models import (  # noqa: F401
