@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 
 from app import create_app, db
@@ -154,3 +156,97 @@ def test_seed_idempotency(client):
     data = dash_resp.get_json()
     assert len(data["active_projects"]) == 3
     assert len(data["hibernation_projects"]) == 3
+
+
+def test_ai_decompose_and_save(client):
+    """POST /api/ai/decompose with save=True creates project, tasks, and risks."""
+    mock_blueprint = {
+        "title": "Bot de Estudos PMO",
+        "charter_goal": "Automatizar revisões semanais de estudo.",
+        "charter_deadline": "2026-12-30",
+        "charter_dod": "Bot respondendo lembretes e resumos no terminal.",
+        "tasks": [
+            {"title": "Definir comandos principais do bot", "estimated_hours": 1.0},
+            {"title": "Configurar cliente de mensagens", "estimated_hours": 1.5},
+            {"title": "Implementar resumo diário de metas", "estimated_hours": 2.0},
+            {"title": "Adicionar testes unitários dos fluxos", "estimated_hours": 1.0},
+            {"title": "Documentar execução no README", "estimated_hours": 0.5},
+        ],
+        "risks": [
+            {
+                "description": "Excesso de integrações no escopo inicial",
+                "mitigation_plan": "Focar apenas no canal principal no MVP.",
+            },
+            {
+                "description": "Mudança na API externa",
+                "mitigation_plan": "Isolar chamadas em módulo de serviço.",
+            },
+        ],
+        "fallback": False,
+    }
+
+    with patch(
+        "app.ai_service.decompose_idea", return_value=mock_blueprint
+    ) as mock_decompose:
+        resp = client.post(
+            "/api/ai/decompose",
+            headers=AUTH_HEADERS,
+            json={"idea": "Criar bot de estudos", "area": "IA & Estudos", "save": True},
+        )
+
+    assert resp.status_code == 201
+    created = resp.get_json()
+    assert created["title"] == "Bot de Estudos PMO"
+    assert created["area"] == "IA & Estudos"
+    assert created["status"] == "ACTIVE"
+    assert len(created["tasks"]) == 5
+    assert len(created["risks"]) == 2
+    mock_decompose.assert_called_once_with("Criar bot de estudos", "IA & Estudos")
+
+    dash_resp = client.get("/api/dashboard", headers=AUTH_HEADERS)
+    assert dash_resp.status_code == 200
+    active = dash_resp.get_json()["active_projects"]
+    assert len(active) == 1
+    assert active[0]["id"] == created["id"]
+    assert len(active[0]["tasks"]) == 5
+    assert len(active[0]["risks"]) == 2
+
+
+def test_ai_weekly_review(client):
+    """GET /api/ai/review consolidates dashboard state and returns AI review fields."""
+    mock_review = {
+        "status_summary": "3 projetos ativos com orçamento dentro do limite.",
+        "alerts": ["Faltam 2 sessões de academia na semana."],
+        "next_actions": [
+            "Concluir tarefa prioritária da sprint.",
+            "Planejar próximos dois treinos na academia.",
+            "Revisar riscos dos projetos ativos.",
+        ],
+        "fallback": False,
+    }
+
+    seed_resp = client.post("/api/seed", headers=AUTH_HEADERS)
+    assert seed_resp.status_code == 201
+
+    with patch(
+        "app.ai_service.generate_weekly_review", return_value=mock_review
+    ) as mock_gen_review:
+        resp = client.get("/api/ai/review", headers=AUTH_HEADERS)
+
+    assert resp.status_code == 200
+    payload = resp.get_json()
+    assert payload["status_summary"] == mock_review["status_summary"]
+    assert payload["alerts"] == mock_review["alerts"]
+    assert payload["next_actions"] == mock_review["next_actions"]
+
+    mock_gen_review.assert_called_once()
+    snapshot_arg = mock_gen_review.call_args[0][0]
+    for expected_key in (
+        "settings",
+        "active_projects",
+        "sprint_tasks",
+        "workout",
+        "expenses",
+        "total_expenses",
+    ):
+        assert expected_key in snapshot_arg

@@ -6,7 +6,7 @@ import os
 from flask import Blueprint, jsonify, request
 from sqlalchemy.exc import IntegrityError
 
-from app import db
+from app import ai_service, db
 from app.models import Expense, Project, Risk, Task, UserSettings, WeeklyWorkout
 
 api_bp = Blueprint("api", __name__)
@@ -133,13 +133,8 @@ def health_check():
     return jsonify({"app": "SprintiLife", "status": "ok"}), 200
 
 
-@api_bp.route("/dashboard", methods=["GET"])
-@require_token
-def get_dashboard():
-    """Return consolidated dashboard payload for a given week and month."""
-    week_start = request.args.get("week_start") or current_week_start()
-    month_ref = request.args.get("month_ref") or current_month_ref()
-
+def build_dashboard_snapshot(week_start, month_ref):
+    """Collect the consolidated dashboard state for a given week and month."""
     settings = get_or_create_settings()
 
     active_projects = (
@@ -182,20 +177,24 @@ def get_dashboard():
     )
     total_expenses = round(sum(expense.amount for expense in expenses), 2)
 
-    return (
-        jsonify(
-            {
-                "settings": settings.to_dict(),
-                "active_projects": [p.to_dict() for p in active_projects],
-                "hibernation_projects": [p.to_dict() for p in hibernation_projects],
-                "sprint_tasks": [t.to_dict() for t in sprint_tasks],
-                "workout": workout.to_dict(),
-                "expenses": [e.to_dict() for e in expenses],
-                "total_expenses": total_expenses,
-            }
-        ),
-        200,
-    )
+    return {
+        "settings": settings.to_dict(),
+        "active_projects": [p.to_dict() for p in active_projects],
+        "hibernation_projects": [p.to_dict() for p in hibernation_projects],
+        "sprint_tasks": [t.to_dict() for t in sprint_tasks],
+        "workout": workout.to_dict(),
+        "expenses": [e.to_dict() for e in expenses],
+        "total_expenses": total_expenses,
+    }
+
+
+@api_bp.route("/dashboard", methods=["GET"])
+@require_token
+def get_dashboard():
+    """Return consolidated dashboard payload for a given week and month."""
+    week_start = request.args.get("week_start") or current_week_start()
+    month_ref = request.args.get("month_ref") or current_month_ref()
+    return jsonify(build_dashboard_snapshot(week_start, month_ref)), 200
 
 
 @api_bp.route("/projects", methods=["POST"])
@@ -709,3 +708,82 @@ def seed_database():
 
     db.session.commit()
     return jsonify({"seeded": True, "projects_created": len(initial_projects)}), 201
+
+
+@api_bp.route("/ai/decompose", methods=["POST"])
+@require_token
+def ai_decompose():
+    """Decompose an idea into a lean PMBOK blueprint and optionally save it."""
+    data, err = get_json_payload()
+    if err:
+        return err
+
+    idea = parse_non_empty_str(data.get("idea"))
+    if not idea:
+        return jsonify({"error": "Campo 'idea' é obrigatório."}), 400
+
+    if "area" in data:
+        area = parse_non_empty_str(data.get("area"))
+        if not area:
+            return jsonify({"error": "Campo 'area' não pode ser vazio."}), 400
+    else:
+        area = "Geral"
+
+    save = bool(data.get("save", False))
+    blueprint = ai_service.decompose_idea(idea, area)
+
+    if not save:
+        return jsonify(blueprint), 200
+
+    status = "ACTIVE" if count_active_projects() < 3 else "HIBERNATION"
+    project_title = parse_non_empty_str(blueprint.get("title")) or idea[:80]
+
+    project = Project(
+        title=project_title,
+        area=area,
+        status=status,
+        charter_goal=blueprint.get("charter_goal"),
+        charter_deadline=blueprint.get("charter_deadline"),
+        charter_dod=blueprint.get("charter_dod"),
+    )
+
+    for idx, task_data in enumerate(blueprint.get("tasks") or []):
+        task_title = parse_non_empty_str(task_data.get("title"))
+        if not task_title:
+            continue
+        project.tasks.append(
+            Task(
+                title=task_title,
+                estimated_hours=float(task_data.get("estimated_hours", 1.0)),
+                is_done=False,
+                in_weekly_sprint=False,
+                position=idx,
+            )
+        )
+
+    for risk_data in blueprint.get("risks") or []:
+        description = parse_non_empty_str(risk_data.get("description"))
+        mitigation_plan = parse_non_empty_str(risk_data.get("mitigation_plan"))
+        if not description or not mitigation_plan:
+            continue
+        project.risks.append(
+            Risk(
+                description=description,
+                mitigation_plan=mitigation_plan,
+            )
+        )
+
+    db.session.add(project)
+    db.session.commit()
+    return jsonify(project.to_dict()), 201
+
+
+@api_bp.route("/ai/review", methods=["GET"])
+@require_token
+def ai_review():
+    """Generate a weekly PMO review from the current consolidated dashboard."""
+    week_start = request.args.get("week_start") or current_week_start()
+    month_ref = request.args.get("month_ref") or current_month_ref()
+    snapshot = build_dashboard_snapshot(week_start, month_ref)
+    review = ai_service.generate_weekly_review(snapshot)
+    return jsonify(review), 200
