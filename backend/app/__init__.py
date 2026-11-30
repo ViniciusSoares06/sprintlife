@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 from flask import Flask
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy.exc import IntegrityError
 
 db = SQLAlchemy()
 
@@ -24,6 +25,7 @@ def create_app(test_config=None):
 
         app.config["SQLALCHEMY_DATABASE_URI"] = database_url
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 
     if test_config:
         app.config.update(test_config)
@@ -31,9 +33,30 @@ def create_app(test_config=None):
     CORS(app)
     db.init_app(app)
 
-    from app import models  # noqa: F401
+    from app.models import (  # noqa: F401
+        Expense,
+        Project,
+        Risk,
+        Task,
+        UserSettings,
+        WeeklyWorkout,
+    )
     from app.routes import api_bp
 
     app.register_blueprint(api_bp, url_prefix="/api")
+
+    with app.app_context():
+        db.create_all()
+        if db.session.execute(db.select(UserSettings)).scalars().first() is None:
+            default_settings = UserSettings(
+                id=1,
+                monthly_budget_limit=150.0,
+                next_experience="Pedal em Morretes",
+            )
+            db.session.add(default_settings)
+            try:
+                db.session.commit()
+            except IntegrityError:
+                db.session.rollback()
 
     return app
