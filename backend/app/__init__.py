@@ -9,29 +9,44 @@ from sqlalchemy.exc import IntegrityError
 db = SQLAlchemy()
 
 
+def normalize_database_uri(uri):
+    """Normalize postgres:// and bare postgresql:// URIs to use psycopg2."""
+    if not uri:
+        return uri
+    if uri.startswith("postgres://"):
+        uri = uri.replace("postgres://", "postgresql://", 1)
+    if uri.startswith("postgresql://"):
+        uri = uri.replace("postgresql://", "postgresql+psycopg2://", 1)
+    return uri
+
+
 def create_app(test_config=None):
     """Create and configure the Flask application instance."""
-    env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
-    load_dotenv(env_path)
-
     app = Flask(__name__)
 
-    database_url = os.getenv("DATABASE_URL")
-    if database_url:
-        if database_url.startswith("postgres://"):
-            database_url = database_url.replace("postgres://", "postgresql://", 1)
-        if database_url.startswith("postgresql://"):
-            database_url = database_url.replace("postgresql://", "postgresql+psycopg2://", 1)
-
-        app.config["SQLALCHEMY_DATABASE_URI"] = database_url
-    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-    engine_options = {"pool_pre_ping": True}
-    if database_url and database_url.startswith("postgresql"):
-        engine_options["connect_args"] = {"connect_timeout": 10}
-    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = engine_options
-
-    if test_config:
+    if test_config is None:
+        env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
+        load_dotenv(env_path)
+        database_url = os.getenv("DATABASE_URL")
+        if database_url:
+            app.config["SQLALCHEMY_DATABASE_URI"] = database_url
+    else:
         app.config.update(test_config)
+
+    effective_uri = normalize_database_uri(app.config.get("SQLALCHEMY_DATABASE_URI"))
+    if effective_uri:
+        app.config["SQLALCHEMY_DATABASE_URI"] = effective_uri
+
+    app.config.setdefault("SQLALCHEMY_TRACK_MODIFICATIONS", False)
+
+    if effective_uri and (
+        effective_uri.startswith("postgresql://")
+        or effective_uri.startswith("postgresql+")
+    ):
+        app.config.setdefault(
+            "SQLALCHEMY_ENGINE_OPTIONS",
+            {"pool_pre_ping": True, "connect_args": {"connect_timeout": 10}},
+        )
 
     CORS(app)
     db.init_app(app)
