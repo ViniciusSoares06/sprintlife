@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Archive,
@@ -31,6 +31,19 @@ import {
   updateTask,
   updateWorkout,
 } from "./services/api";
+import {
+  addExpenseToDashboard,
+  addRiskToDashboard,
+  addTaskToDashboard,
+  applyProjectUpdateToDashboard,
+  applySettingsToDashboard,
+  patchTaskInDashboard,
+  patchWorkoutInDashboard,
+  removeExpenseFromDashboard,
+  removeProjectFromDashboard,
+  removeRiskFromDashboard,
+  removeTaskFromDashboard,
+} from "./utils/dashboardState";
 
 const TABS = [
   { id: "dashboard", label: "Painel Geral", icon: LayoutDashboard },
@@ -48,6 +61,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState("dashboard");
   const [dashboard, setDashboard] = useState(null);
+  const dashboardRef = useRef(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -55,6 +69,10 @@ export default function App() {
 
   const [ideaModalOpen, setIdeaModalOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
+
+  useEffect(() => {
+    dashboardRef.current = dashboard;
+  }, [dashboard]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -73,6 +91,7 @@ export default function App() {
     setLoadError("");
     try {
       const data = await getDashboard();
+      dashboardRef.current = data;
       setDashboard(data);
     } catch (err) {
       setLoadError(
@@ -87,11 +106,41 @@ export default function App() {
     loadDashboard(true);
   }, [loadDashboard]);
 
-  async function runAction(fn) {
+  async function applyOptimistic(optimisticUpdater, apiCall, reconcileUpdater) {
+    setActionError("");
+    const previousSnapshot = dashboardRef.current;
+
+    if (previousSnapshot) {
+      const optimisticState = optimisticUpdater(previousSnapshot);
+      dashboardRef.current = optimisticState;
+      setDashboard(optimisticState);
+    }
+
+    try {
+      const result = await apiCall();
+      if (reconcileUpdater) {
+        setDashboard((prev) => {
+          const next = prev ? reconcileUpdater(prev, result) : prev;
+          dashboardRef.current = next;
+          return next;
+        });
+      }
+    } catch (err) {
+      dashboardRef.current = previousSnapshot;
+      setDashboard(previousSnapshot);
+      setActionError(err.message || "Ocorreu um erro ao processar a ação.");
+    }
+  }
+
+  async function runPartialMutation(apiCall, stateUpdater) {
     setActionError("");
     try {
-      await fn();
-      await loadDashboard(false);
+      const result = await apiCall();
+      setDashboard((prev) => {
+        const next = prev ? stateUpdater(prev, result) : prev;
+        dashboardRef.current = next;
+        return next;
+      });
     } catch (err) {
       setActionError(err.message || "Ocorreu um erro ao processar a ação.");
     }
@@ -252,24 +301,52 @@ export default function App() {
                   <DashboardTab
                     dashboard={dashboard}
                     onToggleTaskDone={(task) =>
-                      runAction(() => updateTask(task.id, { is_done: !task.is_done }))
+                      applyOptimistic(
+                        (prev) =>
+                          patchTaskInDashboard(prev, task.id, {
+                            is_done: !task.is_done,
+                          }),
+                        () => updateTask(task.id, { is_done: !task.is_done }),
+                        (prev, updated) =>
+                          patchTaskInDashboard(prev, task.id, updated)
+                      )
                     }
                     onRemoveFromSprint={(task) =>
-                      runAction(() =>
-                        updateTask(task.id, { in_weekly_sprint: false })
+                      applyOptimistic(
+                        (prev) =>
+                          patchTaskInDashboard(prev, task.id, {
+                            in_weekly_sprint: false,
+                          }),
+                        () =>
+                          updateTask(task.id, { in_weekly_sprint: false }),
+                        (prev, updated) =>
+                          patchTaskInDashboard(prev, task.id, updated)
                       )
                     }
                     onUpdateWorkout={(payload) =>
-                      runAction(() => updateWorkout(payload))
+                      applyOptimistic(
+                        (prev) => patchWorkoutInDashboard(prev, payload),
+                        () => updateWorkout(payload),
+                        (prev, updated) => patchWorkoutInDashboard(prev, updated)
+                      )
                     }
                     onCreateExpense={(payload) =>
-                      runAction(() => createExpense(payload))
+                      runPartialMutation(
+                        () => createExpense(payload),
+                        (prev, created) => addExpenseToDashboard(prev, created)
+                      )
                     }
                     onDeleteExpense={(expenseId) =>
-                      runAction(() => deleteExpense(expenseId))
+                      applyOptimistic(
+                        (prev) => removeExpenseFromDashboard(prev, expenseId),
+                        () => deleteExpense(expenseId)
+                      )
                     }
                     onUpdateSettings={(payload) =>
-                      runAction(() => updateSettings(payload))
+                      runPartialMutation(
+                        () => updateSettings(payload),
+                        (prev, updated) => applySettingsToDashboard(prev, updated)
+                      )
                     }
                   />
                 )}
@@ -278,22 +355,45 @@ export default function App() {
                   <ActiveProjectsTab
                     projects={activeProjects}
                     onUpdateProject={(projectId, payload) =>
-                      runAction(() => updateProject(projectId, payload))
+                      runPartialMutation(
+                        () => updateProject(projectId, payload),
+                        (prev, updated) =>
+                          applyProjectUpdateToDashboard(prev, updated)
+                      )
                     }
                     onCreateTask={(projectId, payload) =>
-                      runAction(() => createTask(projectId, payload))
+                      runPartialMutation(
+                        () => createTask(projectId, payload),
+                        (prev, created) =>
+                          addTaskToDashboard(prev, projectId, created)
+                      )
                     }
                     onUpdateTask={(taskId, payload) =>
-                      runAction(() => updateTask(taskId, payload))
+                      applyOptimistic(
+                        (prev) => patchTaskInDashboard(prev, taskId, payload),
+                        () => updateTask(taskId, payload),
+                        (prev, updated) =>
+                          patchTaskInDashboard(prev, taskId, updated)
+                      )
                     }
                     onDeleteTask={(taskId) =>
-                      runAction(() => deleteTask(taskId))
+                      applyOptimistic(
+                        (prev) => removeTaskFromDashboard(prev, taskId),
+                        () => deleteTask(taskId)
+                      )
                     }
                     onCreateRisk={(projectId, payload) =>
-                      runAction(() => createRisk(projectId, payload))
+                      runPartialMutation(
+                        () => createRisk(projectId, payload),
+                        (prev, created) =>
+                          addRiskToDashboard(prev, projectId, created)
+                      )
                     }
                     onDeleteRisk={(riskId) =>
-                      runAction(() => deleteRisk(riskId))
+                      applyOptimistic(
+                        (prev) => removeRiskFromDashboard(prev, riskId),
+                        () => deleteRisk(riskId)
+                      )
                     }
                   />
                 )}
@@ -302,11 +402,22 @@ export default function App() {
                   <HibernationTab
                     projects={hibernationProjects}
                     onPromoteProject={async (projectId) => {
-                      await updateProject(projectId, { status: "ACTIVE" });
-                      await loadDashboard(false);
+                      const updated = await updateProject(projectId, {
+                        status: "ACTIVE",
+                      });
+                      setDashboard((prev) => {
+                        const next = prev
+                          ? applyProjectUpdateToDashboard(prev, updated)
+                          : prev;
+                        dashboardRef.current = next;
+                        return next;
+                      });
                     }}
                     onDeleteProject={(projectId) =>
-                      runAction(() => deleteProject(projectId))
+                      applyOptimistic(
+                        (prev) => removeProjectFromDashboard(prev, projectId),
+                        () => deleteProject(projectId)
+                      )
                     }
                   />
                 )}
