@@ -25,7 +25,10 @@ def create_app(test_config=None):
 
         app.config["SQLALCHEMY_DATABASE_URI"] = database_url
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
+    engine_options = {"pool_pre_ping": True}
+    if database_url and database_url.startswith("postgresql"):
+        engine_options["connect_args"] = {"connect_timeout": 10}
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = engine_options
 
     if test_config:
         app.config.update(test_config)
