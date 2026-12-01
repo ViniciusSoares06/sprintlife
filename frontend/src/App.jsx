@@ -167,7 +167,7 @@ export default function App() {
     hibernationProjects.length === 0;
 
   return (
-    <div className="min-h-screen bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="min-h-screen overflow-x-hidden bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
       <Header
         activeCount={activeProjects.length}
         theme={theme}
@@ -176,7 +176,7 @@ export default function App() {
         onOpenReviewModal={() => setReviewModalOpen(true)}
       />
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
         {initialLoading && !dashboard ? (
           <div className="mx-auto mt-12 flex max-w-md flex-col items-center justify-center rounded-2xl border border-zinc-200 bg-white px-6 py-12 text-center shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
             <Loader2 className="mb-3 h-7 w-7 animate-spin text-zinc-500" />
@@ -190,13 +190,13 @@ export default function App() {
             <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Falha ao carregar o painel
             </h2>
-            <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="mt-1 break-words text-xs text-zinc-500 dark:text-zinc-400">
               {loadError}
             </p>
             <button
               type="button"
               onClick={() => loadDashboard(true)}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900"
+              className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Tentar novamente
@@ -209,16 +209,17 @@ export default function App() {
                 role="alert"
                 className="flex items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200"
               >
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-                  <span>{actionError}</span>
+                  <span className="min-w-0 break-words">{actionError}</span>
                 </div>
                 <button
                   type="button"
+                  aria-label="Fechar erro"
                   onClick={() => setActionError("")}
-                  className="rounded p-1 hover:bg-rose-100 dark:hover:bg-rose-900/60"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/60"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </button>
               </div>
             )}
@@ -233,12 +234,12 @@ export default function App() {
                   Você ainda não possui projetos cadastrados. Popule os projetos
                   iniciais ou crie uma nova ideia com IA.
                 </p>
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <div className="mt-5 flex flex-col items-stretch justify-center gap-2.5 sm:flex-row sm:items-center">
                   <button
                     type="button"
                     disabled={seeding}
                     onClick={handleSeed}
-                    className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
                   >
                     {seeding && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     {seeding ? "Populando..." : "Popular Dados Iniciais"}
@@ -246,7 +247,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIdeaModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
                   >
                     ✨ Nova Ideia com IA
                   </button>
@@ -256,7 +257,7 @@ export default function App() {
               <>
                 <nav
                   aria-label="Navegação principal"
-                  className="flex flex-wrap items-center gap-1.5 border-b border-zinc-200 pb-3 dark:border-zinc-800"
+                  className="grid grid-cols-3 gap-1.5 border-b border-zinc-200 pb-3 sm:flex sm:flex-wrap sm:items-center dark:border-zinc-800"
                 >
                   {TABS.map((tab) => {
                     const Icon = tab.icon;
@@ -273,17 +274,30 @@ export default function App() {
                         key={tab.id}
                         type="button"
                         onClick={() => setActiveTab(tab.id)}
-                        className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                        className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-center text-[11px] font-medium leading-tight transition sm:min-h-[38px] sm:flex-row sm:gap-2 sm:px-3.5 sm:text-xs ${
                           isSelected
                             ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
                             : "text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                         }`}
                       >
-                        <Icon className="h-3.5 w-3.5" />
+                        <div className="flex items-center gap-1.5">
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          {badge !== null && (
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] sm:hidden ${
+                                isSelected
+                                  ? "bg-white/20 text-white dark:bg-zinc-900/15 dark:text-zinc-900"
+                                  : "bg-zinc-200/80 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                              }`}
+                            >
+                              {badge}
+                            </span>
+                          )}
+                        </div>
                         <span>{tab.label}</span>
                         {badge !== null && (
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] ${
+                            className={`hidden rounded px-1.5 py-0.5 text-[10px] sm:inline-block ${
                               isSelected
                                 ? "bg-white/20 text-white dark:bg-zinc-900/15 dark:text-zinc-900"
                                 : "bg-zinc-200/80 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
